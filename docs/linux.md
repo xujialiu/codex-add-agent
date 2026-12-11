@@ -2,7 +2,7 @@
 
 Run the installer as the user who runs Codex, in their usual login environment. It requires Bash, curl, Node.js with Zstandard and `import.meta.main` support, a systemd user manager, and a Codex CLI signed in with file-backed credentials. The router listens on loopback and sends inference requests to the selected provider.
 
-The default catalog adds GLM 5.3 Flash (`glm-5.3-flash`) and GLM 5.4 (`glm-5.4`) using one BigModel Coding Plan key. Both models are available to the picker and as native subagents. [Linux model catalog](../router/bigmodel.json)
+The default catalog adds GLM 5.3 Flash (`glm-5.3-flash`) and GLM 5.4 (`glm-5.4`) using one BigModel Coding Plan key. Both models are available to the picker and as native subagents. [Default model catalog](../router/bigmodel.json)
 
 Tested on Ubuntu 22.04.5 LTS (x86-64) with systemd 249, Node.js 24.19.0, Codex CLI 0.175.0, and ChatGPT sign-in. Both GLM models passed the same-session recall and native delegation checks with `gpt-6.2-sol`.
 
@@ -26,7 +26,7 @@ bash scripts/install-linux.sh --provider-key-file "$HOME/.config/codex-provider-
 
 Use `--codex-exe PATH` to select a particular executable, `--port PORT` if another process uses port 60069, and `--gpt-model ID` to select a GPT model for the trial. See `--help` for provider overrides. [Installer](../scripts/install-linux.sh)
 
-The installer tests the router, starts a user service, and checks GPT → GLM → GPT recall and GPT delegation for each provider model in a separate Codex home. It then verifies the model picker before updating the configuration source. For a standalone CLI this is `config.toml` in `${CODEX_HOME:-$HOME/.codex}`. The router directory there holds the previous configuration in `config.before.toml` if one existed. The service reads the provider key file on each third-party request.
+The installer tests the router, starts a user service, and checks GPT → GLM → GPT recall and GPT delegation for each provider model in a separate Codex home. It then verifies the model picker, updates the configuration source, and runs `codex app-server daemon restart`. The restart can interrupt active Codex tasks. For a standalone CLI this is `config.toml` in `${CODEX_HOME:-$HOME/.codex}`. The router directory there holds the previous configuration in `config.before.toml` if one existed. The service reads the provider key file on each third-party request.
 
 ## Verify and manage the service
 
@@ -44,7 +44,7 @@ Health returns `"ok":true` and the provider model IDs in `models`. Open a fresh 
 
 If a trial fails, inspect `service.jsonl` in the diagnostics directory printed by the installer. A provider may return HTTP 200 with an authentication error in the body. The live trial requires a streamed model reply.
 
-If the router is healthy but a fresh terminal's `/model` menu still shows only GPT, try `codex --no-daemon`. If both GLMs appear there, the shared Codex app-server daemon is using its earlier catalog. Once its active tasks finish, run `codex app-server daemon restart` and open Codex again. To verify the actual menu from your usual directory, run the following with the path to your checkout. The check uses a separate tmux session.
+If the router is healthy but a fresh terminal's `/model` menu still shows only GPT, try `codex --no-daemon`. If both GLMs appear there, the shared Codex app-server daemon is using its earlier catalog. If the automatic restart failed, retry `codex app-server daemon restart` from the same login environment and open Codex again. To verify the actual menu from your usual directory, run the following with the path to your checkout. The check uses a separate tmux session.
 
 ```bash
 bash /path/to/codex-add-agent/scripts/check-linux-picker.sh

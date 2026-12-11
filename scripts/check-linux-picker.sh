@@ -23,7 +23,11 @@ wait_for() {
 wait_for 'OpenAI Codex'
 for ((attempt=0; attempt<5; attempt++)); do
   "${mux[@]}" send-keys -t verify:0 -l '/model'
-  sleep .2
+  sleep .4
+  if ! pane | grep -Eq '^[[:space:]]*[›>] /model[[:space:]]*$'; then
+    printf 'Codex did not show /model in its input. Check startup prompts in your launcher.\n' >&2
+    exit 1
+  fi
   "${mux[@]}" send-keys -t verify:0 Enter
   sleep 1
   view=$(pane)

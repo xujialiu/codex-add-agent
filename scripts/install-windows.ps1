@@ -12,7 +12,7 @@ param(
 $ErrorActionPreference = 'Stop'
 $utf8 = [Text.UTF8Encoding]::new($false)
 $repo = (Resolve-Path -LiteralPath (Join-Path $PSScriptRoot '..')).Path
-if (-not $ProviderCatalog) { $ProviderCatalog = Join-Path $repo 'router\glm-5.3-flash.json' }
+if (-not $ProviderCatalog) { $ProviderCatalog = Join-Path $repo 'router\bigmodel.json' }
 $node = (Get-Command node.exe -ErrorAction Stop).Source
 $standardCodexDir = Join-Path $env:USERPROFILE '.codex'
 $codexHomePath = if ($env:CODEX_HOME) { $env:CODEX_HOME } else { $standardCodexDir }
@@ -67,15 +67,21 @@ if (-not $upstream.IsAbsoluteUri -or $upstream.Scheme -ne 'https' -or $upstream.
 }
 $providerCatalogPath = (Resolve-Path -LiteralPath $ProviderCatalog).Path
 $providerModels = ([IO.File]::ReadAllText($providerCatalogPath) | ConvertFrom-Json).models
-if (@($providerModels).Count -ne 1 -or -not $providerModels.slug -or $providerModels.visibility -ne 'list' -or
-    ($authMode -eq 'api-key' -and -not $providerModels.supported_in_api)) {
-    throw 'Provide a catalog with exactly one visible third-party model for the target auth mode.'
+$providerIds = @($providerModels | ForEach-Object { $_.slug })
+$uniqueIds = [Collections.Generic.HashSet[string]]::new([StringComparer]::Ordinal)
+if ($providerModels -isnot [array] -or $providerModels.Count -eq 0) { throw 'The provider catalog needs a nonempty models array.' }
+foreach ($model in $providerModels) {
+    if ($model.slug -isnot [string] -or [string]::IsNullOrWhiteSpace($model.slug) -or
+        -not $uniqueIds.Add($model.slug) -or $model.visibility -cne 'list' -or
+        ($authMode -eq 'api-key' -and -not $model.supported_in_api)) {
+        throw 'Provide distinct, visible provider models for the target sign-in mode.'
+    }
 }
 if ($ProviderKeyFile -and $PiAuthFile) { throw 'Choose either -ProviderKeyFile or -PiAuthFile.' }
-if (-not $ProviderKeyFile -and ($ProviderBase -cne 'https://open.bigmodel.cn/api/v1' -or $providerModels.slug -cne 'glm-5.3-flash')) {
-    throw 'The Pi credential is for BigModel Coding Plan and glm-5.3-flash. Use -ProviderKeyFile for another provider.'
+if (-not $ProviderKeyFile -and ($ProviderBase -cne 'https://open.bigmodel.cn/api/v1' -or
+    @($providerIds | Where-Object { $_ -cnotin @('glm-5.3-flash', 'glm-5.4') }).Count)) {
+    throw 'The Pi credential is for the supported BigModel Coding Plan models. Use -ProviderKeyFile for another provider.'
 }
-$providerModel = $providerModels.slug
 $hash = [Security.Cryptography.SHA256]::Create().ComputeHash($utf8.GetBytes($codexDir.ToUpperInvariant()))
 $taskName = 'Codex model router ' + ([BitConverter]::ToString($hash).Replace('-', '').Substring(0, 12).ToLowerInvariant())
 if ((Test-Path -LiteralPath $installDir) -or (Get-ScheduledTask -TaskName $taskName -ErrorAction SilentlyContinue)) {
@@ -127,7 +133,8 @@ function Test-Health {
         try {
             $reader = [IO.StreamReader]::new($response.GetResponseStream())
             $health = $reader.ReadToEnd() | ConvertFrom-Json
-            return ($health.ok -eq $true -and $health.model -eq $providerModel)
+            return ($health.ok -eq $true -and @($health.models).Count -eq $providerIds.Count -and
+                @($providerIds | Where-Object { $_ -cnotin $health.models }).Count -eq 0)
         } finally {
             $response.Dispose()
         }
@@ -148,7 +155,7 @@ try {
     Set-Acl -LiteralPath $installDir -AclObject $acl
 
     $null = New-Item -ItemType Directory -Path $trialDir, $trialCwd
-    $options = @{ codexHome = $codexDir; cwd = $trialCwd; gptModel = $GptModel; providerModel = $providerModel }
+    $options = @{ codexHome = $codexDir; cwd = $trialCwd; gptModel = $GptModel; providerModels = $providerIds }
     Write-Json $checkOptionsPath $options
     $preflight = & $node $verify preflight $codex $checkOptionsPath
     if ($LASTEXITCODE -ne 0) { throw 'Codex preflight failed.' }
@@ -158,7 +165,7 @@ try {
     & $node $verify bundled $codex $checkOptionsPath
     if ($LASTEXITCODE -ne 0) { throw 'Could not prepare the bundled OpenAI catalog.' }
     $bundled = [IO.File]::ReadAllText($options.bundledFile) | ConvertFrom-Json
-    if ($bundled.models.slug -contains $providerModel) { throw 'The provider model ID is already in the OpenAI catalog.' }
+    if (@($providerIds | Where-Object { $_ -cin $bundled.models.slug }).Count) { throw 'A provider model ID is already in the OpenAI catalog.' }
     if ($authMode -eq 'api-key') {
         if ($bundled.models.slug -notcontains $options.gptModel) { throw 'Use an API GPT model included in the bundled catalog.' }
         $options.mergedFile = Join-Path $installDir 'merged-models.json'
@@ -248,7 +255,7 @@ try {
             # Orca copies the source on its next launch. Check that configuration with the selected account here.
             [IO.File]::WriteAllText($trialConfig, $updatedConfig, $utf8)
             & $node $verify catalog $codex $checkOptionsPath
-            if ($LASTEXITCODE -ne 0) { throw 'The proposed Orca source config did not expose both model entries.' }
+            if ($LASTEXITCODE -ne 0) { throw 'The proposed Orca source config did not expose all configured models.' }
         }
     } finally {
         if (Test-Path -LiteralPath $trialAuth) { Remove-Item -LiteralPath $trialAuth -Force }
@@ -275,8 +282,8 @@ try {
         Write-Host "Installed '$taskName'. Open a new Codex session from Orca to sync $configPath."
     } else {
         & $node $verify catalog $codex $checkOptionsPath
-        if ($LASTEXITCODE -ne 0) { throw 'The installed configuration did not expose both model entries.' }
-        Write-Host "Installed '$taskName'. Open a fresh Codex session and select $providerModel in /model."
+        if ($LASTEXITCODE -ne 0) { throw 'The installed configuration did not expose all configured models.' }
+        Write-Host "Installed '$taskName'. Select $($providerIds -join ', ') in /model in a fresh Codex session."
     }
 } catch {
     if ($published) {
@@ -302,3 +309,7 @@ try {
     }
     throw
 }
+
+# The verified configuration and scheduled task stay installed if the daemon restart fails.
+& $codex app-server daemon restart
+if ($LASTEXITCODE -ne 0) { throw 'Router installed. Retry codex app-server daemon restart from this launch environment.' }

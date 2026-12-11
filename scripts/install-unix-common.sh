@@ -1,4 +1,5 @@
 # Shared installation and live verification for the macOS and Linux entry points.
+default_catalog=bigmodel.json
 usage() {
   cat <<USAGE
 Usage: bash scripts/$(basename -- "$0") --provider-key-file PATH [options]
@@ -245,4 +246,11 @@ mv -f "$pending_config" "$config_path"
 committed=1
 service_report
 printf 'Updated %s\n' "$config_source"
+trap 'exit 130' INT
+trap 'exit 143' TERM
+printf 'Restarting the shared Codex daemon to load the updated model catalog.\n'
+if ! "$codex_bin" app-server daemon restart; then
+  printf 'Router installed. Retry the shared daemon restart with: %q app-server daemon restart\n' "$codex_bin" >&2
+  exit 1
+fi
 printf 'Open a fresh Codex session from your usual launcher and select a third-party model in /model.\n'

@@ -3,7 +3,6 @@ set -euo pipefail
 umask 077
 
 platform=Linux
-default_catalog=bigmodel.json
 service_preflight() {
   systemctl --user show-environment >/dev/null ||
     fail 'Run the installer from a login session with a systemd user manager.'
@@ -59,7 +58,6 @@ service_rollback() {
 
 service_report() {
   printf 'Installed %s\nUser unit %s\n' "$unit_name" "$unit_path"
-  printf 'If /model only shows GPT, see the shared daemon check in docs/linux.md.\n'
 }
 
 source "$(dirname -- "${BASH_SOURCE[0]}")/install-unix-common.sh"

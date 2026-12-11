@@ -3,7 +3,6 @@ set -euo pipefail
 umask 077
 
 platform=Darwin
-default_catalog=glm-5.3-flash.json
 service_preflight() {
   launch_label="local.codex-model-router.$(printf '%s' "$codex_dir" | shasum -a 256 | cut -c 1-12)"
   launch_domain="gui/$(id -u)"

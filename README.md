@@ -10,7 +10,7 @@ Add a third-party model alongside GPT in Codex's `/model` picker. You can switch
 | macOS | [macOS setup](docs/macos.md) | Bash installer and a LaunchAgent |
 | Linux | [Linux setup](docs/linux.md) | Bash installer and a systemd user service |
 
-The Linux installer includes GLM 5.3 Flash and GLM 5.4 by default. [Linux model catalog](router/bigmodel.json)
+All three installers include GLM 5.3 Flash and GLM 5.4 by default. [Default model catalog](router/bigmodel.json)
 
 ## Repository layout
 
