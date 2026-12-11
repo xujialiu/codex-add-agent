@@ -41,7 +41,7 @@ test('serves a merged catalog and streams turns using isolated credentials', asy
     setImmediate(() => res.end('data: {"type":"response.completed"}\n\n'));
   }));
   const files = {
-    providerCatalogFile: { models: [{ slug: 'external-test' }] },
+    providerCatalogFile: { models: [{ slug: 'external-test' }, { slug: 'external-second' }] },
     fallbackCatalogFile: { models: [{ slug: 'gpt-bundled', multi_agent_version: 'v2' }] },
   };
   const config = {
@@ -65,14 +65,15 @@ test('serves a merged catalog and streams turns using isolated credentials', asy
     assert.equal(models[0].multi_agent_version, 'v1', 'GPT must send readable native subagent tasks');
     return models.map(model => model.slug);
   };
-  assert.deepEqual(await catalog(), ['gpt-bundled', 'external-test']);
+  assert.deepEqual((await (await fetch(root + '/health')).json()).models, ['external-test', 'external-second']);
+  assert.deepEqual(await catalog(), ['gpt-bundled', 'external-test', 'external-second']);
   let slugs;
   for (let attempt = 0; attempt < 50; attempt++) {
     slugs = await catalog();
     if (slugs[0] === 'gpt-live') break;
     await setTimeout(10);
   }
-  assert.deepEqual(slugs, ['gpt-live', 'external-test']);
+  assert.deepEqual(slugs, ['gpt-live', 'external-test', 'external-second']);
   assert.equal(calls[0].path, '/chatgpt/models?client_version=test');
 
   async function turn(url, body, authHeaders, encode, encoding) {
@@ -109,8 +110,10 @@ test('serves a merged catalog and streams turns using isolated credentials', asy
   assert.equal(call.headers['content-encoding'], undefined);
   assert.deepEqual(call.body, { model: external.model, input: [message], store: false, stream: true });
   writeFileSync(config.providerKeyFile, 'example-rotated-key\n');
-  call = await turn(base, external, auth, bytes => bytes);
+  call = await turn(base, { ...external, model: 'external-second' }, auth, bytes => bytes);
   assert.equal(call.headers.authorization, 'Bearer example-rotated-key');
+  assert.equal(call.path, '/external/responses');
+  assert.equal(call.body.model, 'external-second');
 
   call = await turn(base, { ...gpt, input: [...gpt.input, { type: 'reasoning' }] }, auth, bytes => bytes);
   assert.deepEqual(call.body, gpt);

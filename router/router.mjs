@@ -101,9 +101,18 @@ function upstreamRequest(url, options, body) {
   });
 }
 
-function mergeCatalog(catalog, model) {
+function readProviderModels(path) {
+  const { models } = JSON.parse(readFileSync(path, 'utf8'));
+  if (!Array.isArray(models) || !models.length || models.some(m => typeof m?.slug !== 'string' || !m.slug.trim()) ||
+      new Set(models.map(m => m.slug)).size !== models.length) {
+    throw new Error('Provider catalog needs distinct, nonempty model IDs');
+  }
+  return models;
+}
+
+function mergeCatalog(catalog, providerModels) {
   // Codex v2 encrypts delegated tasks for OpenAI. The native v1 tools deliver ordinary user input.
-  const models = [...catalog.models.filter(entry => entry.slug !== model.slug), model]
+  const models = [...catalog.models.filter(entry => !providerModels.some(m => m.slug === entry.slug)), ...providerModels]
     .map(entry => entry.multi_agent_version === 'v2' ? { ...entry, multi_agent_version: 'v1' } : entry);
   return { ...catalog, models };
 }
@@ -115,7 +124,8 @@ export function createRouter(config, { openaiBases = OPENAI_BASES, log = () => {
   const providerBase = config.providerBase.replace(/\/$/, '');
   const basePath = config.pathPrefix + '/v1';
   const fallback = JSON.parse(readFileSync(config.fallbackCatalogFile, 'utf8'));
-  const model = JSON.parse(readFileSync(config.providerCatalogFile, 'utf8')).models[0];
+  const providerModels = readProviderModels(config.providerCatalogFile);
+  const providerIds = new Set(providerModels.map(model => model.slug));
   const httpsAgent = config.proxyEnv ? new https.Agent({ proxyEnv: config.proxyEnv }) : undefined;
   const requestUpstream = (url, options, body) =>
     upstreamRequest(url, { ...options, agent: url.protocol === 'https:' ? httpsAgent : undefined }, body);
@@ -127,7 +137,7 @@ export function createRouter(config, { openaiBases = OPENAI_BASES, log = () => {
       .digest('hex');
     if (!catalogs.has(identity)) {
       if (catalogs.size >= 16) catalogs.delete(catalogs.keys().next().value);
-      catalogs.set(identity, { catalog: mergeCatalog(fallback, model), checkedAt: 0, refreshing: false });
+      catalogs.set(identity, { catalog: mergeCatalog(fallback, providerModels), checkedAt: 0, refreshing: false });
     }
     const cached = catalogs.get(identity);
     if (!cached.refreshing && Date.now() - cached.checkedAt >= 300_000) {
@@ -140,7 +150,7 @@ export function createRouter(config, { openaiBases = OPENAI_BASES, log = () => {
           const bytes = await collect(response, 32 * 1024 * 1024);
           if (response.statusCode === 200) {
             const catalog = JSON.parse(decodeBody(bytes, response.headers['content-encoding']));
-            if (Array.isArray(catalog.models) && catalog.models.length) cached.catalog = mergeCatalog(catalog, model);
+            if (Array.isArray(catalog.models) && catalog.models.length) cached.catalog = mergeCatalog(catalog, providerModels);
           }
         } catch {
           // Serve the last good catalog during an upstream failure.
@@ -159,7 +169,7 @@ export function createRouter(config, { openaiBases = OPENAI_BASES, log = () => {
       if (req.headers.origin !== undefined) return sendError(res, 403, 'Browser origin rejected');
       const url = new URL(req.url, 'http://127.0.0.1');
       if (req.method === 'GET' && url.pathname === '/health') {
-        return sendJson(res, 200, { ok: true, model: model.slug });
+        return sendJson(res, 200, { ok: true, model: providerModels[0].slug, models: [...providerIds] });
       }
       if (!url.pathname.startsWith(basePath + '/')) return sendError(res, 404, 'Unknown router path');
       if (!/^Bearer \S+$/i.test(req.headers.authorization ?? '')) {
@@ -186,7 +196,7 @@ export function createRouter(config, { openaiBases = OPENAI_BASES, log = () => {
       if (typeof body?.model !== 'string' || !body.model) return sendError(res, 400, 'Missing model');
       let target = openaiUrl;
       let headers = endToEndHeaders(req.headers);
-      if (body.model === model.slug) {
+      if (providerIds.has(body.model)) {
         route = 'third-party';
         if (path !== '/responses') return sendError(res, 501, 'Third-party compaction is unavailable');
         target = new URL(providerBase + '/responses');
@@ -226,7 +236,7 @@ export function createRouter(config, { openaiBases = OPENAI_BASES, log = () => {
 if (import.meta.main && process.argv[2] === '--merge-catalog') {
   const [bundled, provider, output] = process.argv.slice(3);
   const read = file => JSON.parse(readFileSync(file, 'utf8'));
-  const catalog = mergeCatalog(read(bundled), read(provider).models[0]);
+  const catalog = mergeCatalog(read(bundled), readProviderModels(provider));
   writeFileSync(output, JSON.stringify(catalog) + '\n', { flag: 'wx', mode: 0o600 });
 } else if (import.meta.main) {
   const config = JSON.parse(readFileSync(process.argv[2], 'utf8'));

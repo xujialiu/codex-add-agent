@@ -1,8 +1,8 @@
 # Model router reference
 
-The router and its offline test use Node built-ins. The platform guides cover installation and service management. [Router source](../router/router.mjs) · [Windows setup](windows.md) · [macOS setup](macos.md)
+The router and its offline test use Node built-ins. The platform guides cover installation and service management. [Router source](../router/router.mjs) · [Windows setup](windows.md) · [macOS setup](macos.md) · [Linux setup](linux.md)
 
-The router binds to loopback and requires a random path prefix and a Bearer header for inference and discovery. The third-party route authenticates with a separate provider key, keeps ordinary conversation and tool history, and removes OpenAI-specific metadata and opaque history items. On Windows the installer protects the key file with a current-user-only directory ACL. On macOS the router checks file ownership and POSIX mode.
+The router binds to loopback and requires a random path prefix and a Bearer header for inference and discovery. The third-party route authenticates with a separate provider key, keeps ordinary conversation and tool history, and removes OpenAI-specific metadata and opaque history items. On Windows the installer protects the key file with a current-user-only directory ACL. On macOS and Linux the router checks file ownership and POSIX mode.
 
 The router responds to WebSocket upgrades with HTTP 426 so Codex 0.170.0 can fall back to SSE. GPT inference and compaction use the selected OpenAI upstream. Third-party compaction requires a provider-specific adapter. [Codex 0.170.0 HTTP fallback](https://github.com/openai/codex/blob/rust-v0.170.0/codex-rs/core/src/client.rs#L1806)
 
@@ -34,4 +34,4 @@ Run the test from the repository root.
 node --test router/router.test.mjs
 ```
 
-The test uses synthetic keys and loopback upstreams. It checks catalog discovery and refresh, both OpenAI auth routes, credential isolation, key rotation, history filtering, compression, SSE framing, and HTTP upgrade fallback. Both installers also run a live test with the selected account. [Offline test](../router/router.test.mjs) · [Live checker](../scripts/check-codex.mjs)
+The test uses synthetic keys and loopback upstreams. It checks catalog discovery and refresh, both OpenAI auth routes, credential isolation, key rotation, history filtering, compression, SSE framing, and HTTP upgrade fallback. Each installer also runs a live test with the selected account. [Offline test](../router/router.test.mjs) · [Live checker](../scripts/check-codex.mjs)

@@ -107,13 +107,16 @@ async function check() {
       return;
     }
 
-    const external = entries.find(entry => entry.model === options.providerModel);
-    if (!external) throw new Error('The configured provider model is missing from the picker catalog');
+    const externals = (options.providerModels ?? [options.providerModel]).map(id => {
+      const entry = entries.find(entry => entry.model === id);
+      if (!entry) throw new Error(id + ' is missing from the picker catalog');
+      return entry;
+    });
     if (mode === 'catalog') {
-      console.log('Verified picker catalog: ' + gpt.model + ', ' + external.model);
+      console.log('Verified picker catalog: ' + [gpt, ...externals].map(m => m.model).join(', '));
       return;
     }
-    await checkTurns(request, notifications, gpt, external);
+    for (const external of externals) await checkTurns(request, notifications, gpt, external);
   } finally {
     lines.close();
     server.stdin.end();

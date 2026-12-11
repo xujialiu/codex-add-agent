@@ -34,6 +34,10 @@ The credential that grants access to the third-party model through its provider.
 
 Changing the active model within one Codex conversation while retaining the conversation context.
 
+**Installation trial**
+
+A check in a separate Codex home that verifies model switching and native delegation with the user's accounts before applying routing settings to their usual sessions.
+
 **Model catalog**
 
 The list of models and their capabilities that Codex uses to populate the model picker.
